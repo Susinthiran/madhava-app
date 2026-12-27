@@ -31,7 +31,12 @@ export const logger = {
     }
   },
   error(message: string, err?: unknown): void {
-    const code = err instanceof Error ? err.name : 'UnknownError';
-    console.error(`[MADHAVA-API] ${message} (${code})`);
+    const name = err instanceof Error ? err.name : 'UnknownError';
+    const rawCode =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code ?? '')
+        : '';
+    const safeCode = /^[A-Z0-9_]{2,48}$/.test(rawCode) ? `, code=${rawCode}` : '';
+    console.error(`[MADHAVA-API] ${message} (${name}${safeCode})`);
   },
 };

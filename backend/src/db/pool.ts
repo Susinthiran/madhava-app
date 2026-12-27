@@ -2,6 +2,17 @@ import { Pool } from 'pg';
 
 import { env } from '../config/env';
 
+function buildConnectionString(): string {
+  try {
+    const parsed = new URL(env.DATABASE_URL);
+    // Remove sslmode from URI so explicit `ssl` config (including PG_SSL_CA) is honored cleanly
+    parsed.searchParams.delete('sslmode');
+    return parsed.toString();
+  } catch {
+    return env.DATABASE_URL;
+  }
+}
+
 function buildSslConfig() {
   if (!env.PG_SSL) return undefined;
   if (env.PG_SSL_CA && env.PG_SSL_CA.trim().length > 0) {
@@ -13,7 +24,7 @@ function buildSslConfig() {
 }
 
 export const dbPool = new Pool({
-  connectionString: env.DATABASE_URL,
+  connectionString: buildConnectionString(),
   max: 10,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000,
