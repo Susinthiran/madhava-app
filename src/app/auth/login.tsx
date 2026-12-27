@@ -1,0 +1,208 @@
+import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import { useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+
+import { PeacockFeatherEmblem } from '@/components/DivineArtwork';
+import { DivineCard } from '@/components/DivineCard';
+import { PrimaryButton } from '@/components/PrimaryButton';
+import { ScreenContainer } from '@/components/ScreenContainer';
+import { Radii, Spacing, Typography } from '@/constants/theme';
+import { useMadhavaTheme } from '@/hooks/useMadhavaTheme';
+import { useAuth } from '@/services/auth/authContext';
+import { ApiError } from '@/services/api/apiClient';
+import { sanitizeText } from '@/utils/validation';
+
+export default function LoginScreen() {
+  const { palette } = useMadhavaTheme();
+  const { login } = useAuth();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handleLogin = async () => {
+    const cleanEmail = sanitizeText(email, 190).toLowerCase();
+    if (!cleanEmail.includes('@') || password.length < 1) {
+      setErrorMsg('Please enter a valid email and password.');
+      return;
+    }
+
+    setErrorMsg(null);
+    setSubmitting(true);
+    try {
+      await login(cleanEmail, password);
+      router.replace('/(tabs)');
+    } catch (error) {
+      setErrorMsg(
+        error instanceof ApiError
+          ? error.message
+          : 'Sign in failed. Please try again.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <ScreenContainer contentContainerStyle={styles.container}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.inner}
+      >
+        <View style={styles.artWrap}>
+          <PeacockFeatherEmblem size={88} />
+          <Text style={[Typography.h1, { color: palette.text }]}>
+            Welcome Back
+          </Text>
+          <Text style={[Typography.body, styles.subtitle, { color: palette.textSecondary }]}>
+            Sign in to sync your habits and meditation sessions from PostgreSQL cloud storage.
+          </Text>
+        </View>
+
+        <DivineCard style={styles.card}>
+          <View style={styles.field}>
+            <Text style={[Typography.label, { color: palette.gold }]}>EMAIL</Text>
+            <TextInput
+              value={email}
+              onChangeText={(text) => {
+                setEmail(text);
+                setErrorMsg(null);
+              }}
+              placeholder="you@example.com"
+              placeholderTextColor={palette.textMuted}
+              autoCapitalize="none"
+              autoComplete="email"
+              keyboardType="email-address"
+              style={[
+                styles.input,
+                {
+                  color: palette.text,
+                  backgroundColor: palette.surfaceAlt,
+                  borderColor: palette.border,
+                },
+              ]}
+            />
+          </View>
+
+          <View style={styles.field}>
+            <Text style={[Typography.label, { color: palette.gold }]}>PASSWORD</Text>
+            <TextInput
+              value={password}
+              onChangeText={(text) => {
+                setPassword(text);
+                setErrorMsg(null);
+              }}
+              placeholder="Enter your password"
+              placeholderTextColor={palette.textMuted}
+              secureTextEntry
+              autoCapitalize="none"
+              style={[
+                styles.input,
+                {
+                  color: palette.text,
+                  backgroundColor: palette.surfaceAlt,
+                  borderColor: palette.border,
+                },
+              ]}
+            />
+          </View>
+
+          {errorMsg ? (
+            <View style={styles.errorRow}>
+              <Ionicons
+                name="alert-circle-outline"
+                size={16}
+                color={palette.statusError}
+              />
+              <Text style={[Typography.caption, { color: palette.statusError, flex: 1 }]}>
+                {errorMsg}
+              </Text>
+            </View>
+          ) : null}
+
+          <PrimaryButton
+            label="Sign In"
+            icon="log-in-outline"
+            loading={submitting}
+            onPress={() => void handleLogin()}
+          />
+        </DivineCard>
+
+        <View style={styles.footerRow}>
+          <Text style={[Typography.body, { color: palette.textSecondary }]}>
+            New to MADHAVA?
+          </Text>
+          <Pressable onPress={() => router.replace('/auth/register')}>
+            <Text style={[Typography.bodyMedium, { color: palette.gold, fontWeight: '700' }]}>
+              Create Account
+            </Text>
+          </Pressable>
+        </View>
+
+        <Pressable
+          onPress={() => router.replace('/(tabs)')}
+          style={styles.skipBtn}
+        >
+          <Text style={[Typography.caption, { color: palette.textMuted }]}>
+            Explore UI without signing in
+          </Text>
+        </Pressable>
+      </KeyboardAvoidingView>
+    </ScreenContainer>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flexGrow: 1,
+    justifyContent: 'center',
+  },
+  inner: {
+    gap: Spacing.lg,
+  },
+  artWrap: {
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  subtitle: {
+    textAlign: 'center',
+    maxWidth: 320,
+  },
+  card: {
+    gap: Spacing.md,
+  },
+  field: {
+    gap: Spacing.xs,
+  },
+  input: {
+    height: 48,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    paddingHorizontal: Spacing.md,
+    fontSize: 15,
+  },
+  errorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  footerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  skipBtn: {
+    alignSelf: 'center',
+    paddingVertical: Spacing.xs,
+  },
+});
