@@ -1,6 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
+import { setAudioModeAsync, useAudioPlayer } from 'expo-audio';
+import * as DocumentPicker from 'expo-document-picker';
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
@@ -20,6 +22,13 @@ import { useMadhavaTheme } from '@/hooks/useMadhavaTheme';
 import { ApiError } from '@/services/api/apiClient';
 import { madhavaApi } from '@/services/api/madhavaApi';
 import { useAuth } from '@/services/auth/authContext';
+import { safeLogger } from '@/services/logging/safeLogger';
+import { sanitizeText } from '@/utils/validation';
+
+interface SelectedAudioTrack {
+  readonly uri: string;
+  readonly name: string;
+}
 
 function formatClock(totalSeconds: number): string {
   const mins = Math.floor(totalSeconds / 60);
@@ -35,9 +44,53 @@ export default function MeditationScreen() {
   const [isRunning, setIsRunning] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const startRef = useRef<number | null>(null);
+  const [selectedTrack, setSelectedTrack] = useState<SelectedAudioTrack | null>(null);
+  const [isMuted, setIsMuted] = useState(false);
   const pulse = useSharedValue(1);
 
+  const player = useAudioPlayer(selectedTrack ? { uri: selectedTrack.uri } : null);
+
+  // Configure peaceful audio playback mode (no microphone recording)
+  useEffect(() => {
+    void setAudioModeAsync({
+      playsInSilentMode: true,
+      shouldPlayInBackground: true,
+      allowsRecording: false,
+      interruptionMode: 'duckOthers',
+    }).catch((err) => {
+      safeLogger.warn('Audio mode setup skipped');
+      void err;
+    });
+  }, []);
+
+  // Keep player loop & mute state synchronized
+  useEffect(() => {
+    if (!selectedTrack) return;
+    try {
+      player.loop = true;
+      player.muted = isMuted;
+    } catch (err) {
+      safeLogger.warn('Could not update audio player state');
+      void err;
+    }
+  }, [player, selectedTrack, isMuted]);
+
+  // Play / pause music alongside timer state
+  useEffect(() => {
+    if (!selectedTrack) return;
+    try {
+      if (isRunning) {
+        player.play();
+      } else {
+        player.pause();
+      }
+    } catch (err) {
+      safeLogger.warn('Audio playback toggle failed');
+      void err;
+    }
+  }, [player, selectedTrack, isRunning]);
+
+  // Gentle breathing halo animation
   useEffect(() => {
     pulse.value = withRepeat(
       withSequence(
@@ -55,6 +108,7 @@ export default function MeditationScreen() {
     );
   }, [isRunning, pulse]);
 
+  // Countdown timer
   useEffect(() => {
     if (!isRunning) return;
     const interval = setInterval(() => {
@@ -74,6 +128,44 @@ export default function MeditationScreen() {
     transform: [{ scale: pulse.value }],
   }));
 
+  const handlePickAudio = async () => {
+    setMessage(null);
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: 'audio/*',
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+
+      if (result.canceled || !result.assets?.[0]) {
+        return;
+      }
+
+      const asset = result.assets[0];
+      const cleanName = sanitizeText(asset.name || 'Meditation Audio', 120);
+      setSelectedTrack({
+        uri: asset.uri,
+        name: cleanName || 'Meditation Audio',
+      });
+      setIsMuted(false);
+      setMessage(`Selected: ${cleanName}`);
+    } catch (err) {
+      safeLogger.error('Document picker failed', err);
+      setMessage('Could not open audio picker. Please select an MP3, M4A, or WAV file.');
+    }
+  };
+
+  const handleClearAudio = () => {
+    try {
+      player.pause();
+    } catch {
+      // Ignore if player already paused or unloaded
+    }
+    setSelectedTrack(null);
+    setIsMuted(false);
+    setMessage('Switched to Silent Session.');
+  };
+
   const selectPreset = (minutes: number) => {
     if (isRunning) return;
     setSelectedMinutes(minutes);
@@ -84,9 +176,13 @@ export default function MeditationScreen() {
   const handleToggleRun = () => {
     if (!isRunning && remainingSeconds === 0) {
       setRemainingSeconds(selectedMinutes * 60);
-    }
-    if (!isRunning && !startRef.current) {
-      startRef.current = Date.now();
+      if (selectedTrack) {
+        try {
+          void player.seekTo(0);
+        } catch {
+          // Ignore seek errors on initial load
+        }
+      }
     }
     setMessage(null);
     setIsRunning((prev) => !prev);
@@ -94,8 +190,15 @@ export default function MeditationScreen() {
 
   const handleReset = () => {
     setIsRunning(false);
-    startRef.current = null;
     setRemainingSeconds(selectedMinutes * 60);
+    if (selectedTrack) {
+      try {
+        player.pause();
+        void player.seekTo(0);
+      } catch {
+        // Ignore reset errors
+      }
+    }
     setMessage(null);
   };
 
@@ -115,12 +218,12 @@ export default function MeditationScreen() {
     try {
       await madhavaApi.saveMeditationSession({
         durationSeconds: elapsed,
-        audioTitle: 'Silent Session',
+        // Save only track title metadata in cloud DB; audio file stays private on phone
+        audioTitle: selectedTrack ? selectedTrack.name : 'Silent Session',
       });
       setIsRunning(false);
-      startRef.current = null;
       setRemainingSeconds(selectedMinutes * 60);
-      setMessage(`Saved ${Math.round(elapsed / 60) || 1} min session to PostgreSQL cloud.`);
+      setMessage(`Saved ${Math.round(elapsed / 60) || 1} min session to cloud.`);
     } catch (error) {
       setMessage(
         error instanceof ApiError
@@ -184,11 +287,12 @@ export default function MeditationScreen() {
             {formatClock(remainingSeconds)}
           </Text>
           <Text style={[Typography.caption, { color: palette.textSecondary }]}>
-            Breathe gently
+            {selectedTrack ? (isMuted ? 'Music muted' : 'Music ready') : 'Silent session'}
           </Text>
         </View>
       </View>
 
+      {/* Preset Durations */}
       <View style={styles.presets}>
         {MEDITATION_DURATION_PRESETS.map((minutes) => {
           const active = minutes === selectedMinutes;
@@ -221,6 +325,95 @@ export default function MeditationScreen() {
         })}
       </View>
 
+      {/* Device Meditation Music Picker Card */}
+      <DivineCard
+        accent={selectedTrack ? 'peacock' : 'none'}
+        style={styles.audioCard}
+      >
+        <View style={styles.audioTopRow}>
+          <View style={[styles.audioIcon, { backgroundColor: palette.peacockSoft }]}>
+            <Ionicons
+              name={selectedTrack ? 'musical-note' : 'musical-notes-outline'}
+              size={20}
+              color={palette.isDark ? BrandColors.peacockLight : BrandColors.peacockGreen}
+            />
+          </View>
+          <View style={styles.audioInfo}>
+            <Text style={[Typography.label, { color: palette.gold }]}>
+              MEDITATION MUSIC
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={[Typography.h3, { color: palette.text }]}
+            >
+              {selectedTrack ? selectedTrack.name : 'Silent Session'}
+            </Text>
+            <Text style={[Typography.caption, { color: palette.textSecondary }]}>
+              {selectedTrack
+                ? 'Loops automatically while timer runs'
+                : 'Choose MP3 / M4A / WAV from your phone'}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.audioActions}>
+          <Pressable
+            onPress={() => void handlePickAudio()}
+            accessibilityRole="button"
+            accessibilityLabel="Choose meditation music from device"
+            style={[
+              styles.audioBtn,
+              {
+                backgroundColor: palette.goldSoft,
+                borderColor: palette.borderAccent,
+              },
+            ]}
+          >
+            <Ionicons name="folder-open-outline" size={16} color={palette.gold} />
+            <Text style={[styles.audioBtnText, { color: palette.gold }]}>
+              {selectedTrack ? 'Change Music' : 'Choose Music'}
+            </Text>
+          </Pressable>
+
+          {selectedTrack ? (
+            <>
+              <Pressable
+                onPress={() => setIsMuted((prev) => !prev)}
+                accessibilityRole="button"
+                accessibilityLabel={isMuted ? 'Unmute music' : 'Mute music'}
+                style={[
+                  styles.smallIconBtn,
+                  {
+                    backgroundColor: palette.surfaceAlt,
+                    borderColor: palette.border,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={isMuted ? 'volume-mute-outline' : 'volume-high-outline'}
+                  size={18}
+                  color={isMuted ? palette.statusWarning : palette.text}
+                />
+              </Pressable>
+              <Pressable
+                onPress={handleClearAudio}
+                accessibilityRole="button"
+                accessibilityLabel="Remove selected music"
+                style={[
+                  styles.smallIconBtn,
+                  {
+                    backgroundColor: palette.surfaceAlt,
+                    borderColor: palette.border,
+                  },
+                ]}
+              >
+                <Ionicons name="close-outline" size={20} color={palette.textSecondary} />
+              </Pressable>
+            </>
+          ) : null}
+        </View>
+      </DivineCard>
+
       <View style={styles.controlsRow}>
         <PrimaryButton
           label={isRunning ? 'Pause' : 'Start'}
@@ -237,7 +430,7 @@ export default function MeditationScreen() {
       </View>
 
       <PrimaryButton
-        label="Save Session to PostgreSQL"
+        label="Save Session to Cloud"
         icon="cloud-upload-outline"
         variant="peacock"
         loading={saving}
@@ -280,18 +473,18 @@ const styles = StyleSheet.create({
   timerSection: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: Spacing.xl,
+    paddingVertical: Spacing.lg,
   },
   outerHalo: {
     position: 'absolute',
-    width: 248,
-    height: 248,
-    borderRadius: 124,
+    width: 240,
+    height: 240,
+    borderRadius: 120,
   },
   timerCircle: {
-    width: 204,
-    height: 204,
-    borderRadius: 102,
+    width: 196,
+    height: 196,
+    borderRadius: 98,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
@@ -323,6 +516,52 @@ const styles = StyleSheet.create({
   presetText: {
     fontSize: 13.5,
     fontWeight: '700',
+  },
+  audioCard: {
+    gap: Spacing.md,
+  },
+  audioTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  audioIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: Radii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  audioInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  audioActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  audioBtn: {
+    flex: 1,
+    height: 40,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  audioBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  smallIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   controlsRow: {
     flexDirection: 'row',
