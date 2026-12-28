@@ -8,6 +8,8 @@ import { getAuthUserId, requireAuth, type AuthenticatedRequest } from '../middle
 const router = Router();
 router.use(requireAuth);
 
+const sessionIdSchema = z.string().uuid();
+
 const createSessionSchema = z.object({
   durationSeconds: z.number().int().min(10).max(14400),
   audioTitle: z.string().trim().max(120).optional(),
@@ -80,6 +82,24 @@ router.post('/sessions', async (req: AuthenticatedRequest, res, next) => {
         completedAt: completedAt.toISOString(),
       },
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/sessions/:id', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const userId = getAuthUserId(req);
+    const sessionId = sessionIdSchema.parse(req.params.id);
+    const result = await dbPool.query(
+      'DELETE FROM meditation_sessions WHERE id = $1 AND user_id = $2',
+      [sessionId, userId],
+    );
+    if ((result.rowCount ?? 0) === 0) {
+      res.status(404).json({ error: 'Meditation session not found.' });
+      return;
+    }
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }

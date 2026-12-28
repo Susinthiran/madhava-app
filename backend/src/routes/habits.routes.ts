@@ -153,7 +153,20 @@ router.get('/:id', async (req: AuthenticatedRequest, res, next) => {
       return;
     }
 
-    res.json({ habit: serializeHabit(habit) });
+    const completedRows = await dbPool.query<{ d: string }>(
+      `SELECT TO_CHAR(completed_date, 'YYYY-MM-DD') AS d
+       FROM habit_completions
+       WHERE habit_id = $1 AND user_id = $2
+       ORDER BY completed_date ASC`,
+      [habitId, userId],
+    );
+
+    res.json({
+      habit: {
+        ...serializeHabit(habit),
+        completedDates: completedRows.rows.map((row) => row.d),
+      },
+    });
   } catch (err) {
     next(err);
   }

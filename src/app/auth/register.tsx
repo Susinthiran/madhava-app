@@ -27,6 +27,7 @@ export default function RegisterScreen() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -90,6 +91,9 @@ export default function RegisterScreen() {
               }}
               placeholder="Your name"
               placeholderTextColor={palette.textMuted}
+              autoComplete="name"
+              textContentType="name"
+              importantForAutofill="yes"
               maxLength={80}
               style={[
                 styles.input,
@@ -114,6 +118,11 @@ export default function RegisterScreen() {
               placeholderTextColor={palette.textMuted}
               autoCapitalize="none"
               autoComplete="email"
+              textContentType="emailAddress"
+              importantForAutofill="yes"
+              autoCorrect={false}
+              spellCheck={false}
+              returnKeyType="next"
               keyboardType="email-address"
               style={[
                 styles.input,
@@ -130,25 +139,48 @@ export default function RegisterScreen() {
             <Text style={[Typography.label, { color: palette.gold }]}>
               PASSWORD (MIN 8 CHARS)
             </Text>
-            <TextInput
-              value={password}
-              onChangeText={(text) => {
-                setPassword(text);
-                setErrorMsg(null);
-              }}
-              placeholder="Choose a strong password"
-              placeholderTextColor={palette.textMuted}
-              secureTextEntry
-              autoCapitalize="none"
+            <View
               style={[
-                styles.input,
+                styles.passwordWrap,
                 {
-                  color: palette.text,
                   backgroundColor: palette.surfaceAlt,
                   borderColor: palette.border,
                 },
               ]}
-            />
+            >
+              <TextInput
+                value={password}
+                onChangeText={(text) => {
+                  setPassword(text);
+                  setErrorMsg(null);
+                }}
+                placeholder="Choose a strong password"
+                placeholderTextColor={palette.textMuted}
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+                autoComplete="new-password"
+                textContentType="newPassword"
+                importantForAutofill="yes"
+                autoCorrect={false}
+                spellCheck={false}
+                returnKeyType="done"
+                onSubmitEditing={() => void handleRegister()}
+                style={[styles.passwordInput, { color: palette.text }]}
+              />
+              <Pressable
+                onPress={() => setShowPassword((prev) => !prev)}
+                accessibilityRole="button"
+                accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                hitSlop={8}
+                style={styles.eyeBtn}
+              >
+                <Ionicons
+                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                  size={20}
+                  color={palette.textMuted}
+                />
+              </Pressable>
+            </View>
           </View>
 
           {errorMsg ? (
@@ -215,6 +247,23 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: Spacing.md,
     fontSize: 15,
+  },
+  passwordWrap: {
+    height: 48,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: Spacing.md,
+    paddingRight: Spacing.sm,
+  },
+  passwordInput: {
+    flex: 1,
+    height: '100%',
+    fontSize: 15,
+  },
+  eyeBtn: {
+    padding: 4,
   },
   errorRow: {
     flexDirection: 'row',

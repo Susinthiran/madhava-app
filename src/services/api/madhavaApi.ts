@@ -10,6 +10,7 @@ import type {
 export interface CloudHabit extends Habit {
   readonly completedToday?: boolean;
   readonly completionCount?: number;
+  readonly completedDates?: string[];
 }
 
 export interface CreateHabitPayload {
@@ -79,6 +80,15 @@ export const madhavaApi = {
       },
     );
     return res.session;
+  },
+
+  async deleteMeditationSession(id: string): Promise<void> {
+    await apiRequest<{ ok: boolean }>(
+      `/meditation/sessions/${encodeURIComponent(id)}`,
+      {
+        method: 'DELETE',
+      },
+    );
   },
 
   async getMonthlyProgress(monthKey?: string): Promise<MonthlyProgressSummary> {

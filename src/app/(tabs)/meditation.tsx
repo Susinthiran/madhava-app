@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { setAudioModeAsync, useAudioPlayer } from 'expo-audio';
 import * as DocumentPicker from 'expo-document-picker';
+import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -24,6 +25,8 @@ import { madhavaApi } from '@/services/api/madhavaApi';
 import { useAuth } from '@/services/auth/authContext';
 import { safeLogger } from '@/services/logging/safeLogger';
 import { sanitizeText } from '@/utils/validation';
+
+const TEMPLE_BELL_SOURCE = require('@/assets/audio/temple-bell.wav');
 
 interface SelectedAudioTrack {
   readonly uri: string;
@@ -46,9 +49,29 @@ export default function MeditationScreen() {
   const [message, setMessage] = useState<string | null>(null);
   const [selectedTrack, setSelectedTrack] = useState<SelectedAudioTrack | null>(null);
   const [isMuted, setIsMuted] = useState(false);
+  const [bellEnabled, setBellEnabled] = useState(true);
+  const shouldRingOnFinishRef = useRef(false);
   const pulse = useSharedValue(1);
 
   const player = useAudioPlayer(selectedTrack ? { uri: selectedTrack.uri } : null);
+  const bellPlayer = useAudioPlayer(TEMPLE_BELL_SOURCE);
+
+  const ringTempleBell = useCallback(async () => {
+    try {
+      bellPlayer.loop = false;
+      bellPlayer.muted = false;
+      await bellPlayer.seekTo(0);
+      bellPlayer.play();
+    } catch (err) {
+      safeLogger.warn('Temple bell playback failed');
+      void err;
+    }
+    try {
+      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch {
+      // Haptics unavailable on some devices/simulators
+    }
+  }, [bellPlayer]);
 
   // Configure peaceful audio playback mode (no microphone recording)
   useEffect(() => {
@@ -111,6 +134,7 @@ export default function MeditationScreen() {
   // Countdown timer
   useEffect(() => {
     if (!isRunning) return;
+    shouldRingOnFinishRef.current = true;
     const interval = setInterval(() => {
       setRemainingSeconds((prev) => {
         if (prev <= 1) {
@@ -123,6 +147,24 @@ export default function MeditationScreen() {
     }, 1000);
     return () => clearInterval(interval);
   }, [isRunning]);
+
+  // Ring temple bell once when countdown completes naturally
+  useEffect(() => {
+    if (remainingSeconds === 0 && !isRunning && shouldRingOnFinishRef.current) {
+      shouldRingOnFinishRef.current = false;
+      if (selectedTrack) {
+        try {
+          player.pause();
+        } catch {
+          // Ignore if player already paused
+        }
+      }
+      if (bellEnabled) {
+        void ringTempleBell();
+      }
+      setMessage('Meditation complete. Peace be with you — tap Save Session to record it.');
+    }
+  }, [remainingSeconds, isRunning, bellEnabled, ringTempleBell, selectedTrack, player]);
 
   const haloStyle = useAnimatedStyle(() => ({
     transform: [{ scale: pulse.value }],
@@ -189,6 +231,7 @@ export default function MeditationScreen() {
   };
 
   const handleReset = () => {
+    shouldRingOnFinishRef.current = false;
     setIsRunning(false);
     setRemainingSeconds(selectedMinutes * 60);
     if (selectedTrack) {
@@ -414,6 +457,45 @@ export default function MeditationScreen() {
         </View>
       </DivineCard>
 
+      {/* Completion Temple Bell Card */}
+      <DivineCard style={styles.bellCard}>
+        <View style={[styles.audioIcon, { backgroundColor: palette.goldSoft }]}>
+          <Ionicons
+            name={bellEnabled ? 'notifications-outline' : 'notifications-off-outline'}
+            size={20}
+            color={palette.gold}
+          />
+        </View>
+        <View style={styles.audioInfo}>
+          <Text style={[Typography.h3, { color: palette.text }]}>
+            Completion Bell
+          </Text>
+          <Text style={[Typography.caption, { color: palette.textSecondary }]}>
+            Rings a gentle temple bell when timer ends
+          </Text>
+        </View>
+        <Pressable
+          onPress={() => void ringTempleBell()}
+          accessibilityRole="button"
+          accessibilityLabel="Test temple bell sound"
+          style={[
+            styles.testBellBtn,
+            {
+              backgroundColor: palette.surfaceAlt,
+              borderColor: palette.borderAccent,
+            },
+          ]}
+        >
+          <Text style={[styles.testBellText, { color: palette.gold }]}>Test</Text>
+        </Pressable>
+        <Switch
+          value={bellEnabled}
+          onValueChange={setBellEnabled}
+          trackColor={{ false: palette.border, true: BrandColors.peacockGreen }}
+          thumbColor={BrandColors.cream}
+        />
+      </DivineCard>
+
       <View style={styles.controlsRow}>
         <PrimaryButton
           label={isRunning ? 'Pause' : 'Start'}
@@ -562,6 +644,23 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  bellCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  testBellBtn: {
+    paddingHorizontal: 12,
+    height: 32,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  testBellText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   controlsRow: {
     flexDirection: 'row',

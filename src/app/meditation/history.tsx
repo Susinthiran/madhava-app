@@ -1,7 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
 import { DivineCard } from '@/components/DivineCard';
 import { ScreenContainer } from '@/components/ScreenContainer';
@@ -20,6 +28,7 @@ export default function MeditationHistoryScreen() {
   const [sessions, setSessions] = useState<MeditationSession[]>([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const loadSessions = useCallback(
@@ -50,6 +59,39 @@ export default function MeditationHistoryScreen() {
       void loadSessions(false);
     }, [loadSessions]),
   );
+
+  const handleDeleteSession = (session: MeditationSession) => {
+    Alert.alert(
+      'Delete Meditation Session',
+      `Remove this ${formatMinutesLabel(session.durationSeconds)} session from cloud storage?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            setDeletingId(session.id);
+            setErrorMsg(null);
+            void madhavaApi
+              .deleteMeditationSession(session.id)
+              .then(() => {
+                setSessions((prev) => prev.filter((item) => item.id !== session.id));
+              })
+              .catch((error) => {
+                setErrorMsg(
+                  error instanceof ApiError
+                    ? error.message
+                    : 'Could not delete meditation session.',
+                );
+              })
+              .finally(() => {
+                setDeletingId(null);
+              });
+          },
+        },
+      ],
+    );
+  };
 
   return (
     <ScreenContainer
@@ -95,7 +137,7 @@ export default function MeditationHistoryScreen() {
           title="Loading sessions"
           message="Fetching your meditation history from PostgreSQL..."
         />
-      ) : errorMsg ? (
+      ) : errorMsg && sessions.length === 0 ? (
         <StateView
           mode="error"
           title="Could not load history"
@@ -112,7 +154,21 @@ export default function MeditationHistoryScreen() {
         />
       ) : (
         <View style={styles.list}>
+          {errorMsg ? (
+            <DivineCard style={styles.errorBanner}>
+              <Ionicons
+                name="alert-circle-outline"
+                size={18}
+                color={palette.statusError}
+              />
+              <Text style={[Typography.caption, { color: palette.statusError, flex: 1 }]}>
+                {errorMsg}
+              </Text>
+            </DivineCard>
+          ) : null}
+
           {sessions.map((session) => {
+            const isDeleting = deletingId === session.id;
             const dateLabel = new Date(session.completedAt).toLocaleDateString('en-IN', {
               day: 'numeric',
               month: 'short',
@@ -136,6 +192,30 @@ export default function MeditationHistoryScreen() {
                     </Text>
                   ) : null}
                 </View>
+                <Pressable
+                  onPress={() => handleDeleteSession(session)}
+                  disabled={isDeleting}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete ${formatMinutesLabel(session.durationSeconds)} session`}
+                  hitSlop={8}
+                  style={[
+                    styles.deleteBtn,
+                    {
+                      backgroundColor: 'rgba(224, 122, 122, 0.14)',
+                      borderColor: 'rgba(224, 122, 122, 0.3)',
+                    },
+                  ]}
+                >
+                  {isDeleting ? (
+                    <ActivityIndicator size="small" color={palette.statusError} />
+                  ) : (
+                    <Ionicons
+                      name="trash-outline"
+                      size={18}
+                      color={palette.statusError}
+                    />
+                  )}
+                </Pressable>
               </DivineCard>
             );
           })}
@@ -162,6 +242,12 @@ const styles = StyleSheet.create({
   list: {
     gap: Spacing.md,
   },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingVertical: 12,
+  },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -177,5 +263,13 @@ const styles = StyleSheet.create({
   info: {
     flex: 1,
     gap: 2,
+  },
+  deleteBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
