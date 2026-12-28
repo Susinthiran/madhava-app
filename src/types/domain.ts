@@ -34,6 +34,16 @@ export interface MeditationSession {
   readonly note?: string;
 }
 
+export interface HabitMonthlyGoal {
+  readonly id: string;
+  readonly title: string;
+  readonly category: HabitCategory;
+  readonly durationMonths: number;
+  readonly completedThisMonth: number;
+  readonly goalThisMonth: number;
+  readonly completionRate: number; // 0..100
+}
+
 export interface MonthlyProgressSummary {
   readonly monthKey: string; // YYYY-MM
   readonly totalHabitsPlanned: number;
@@ -41,6 +51,7 @@ export interface MonthlyProgressSummary {
   readonly completionRate: number; // 0..100
   readonly totalMeditationMinutes: number;
   readonly streakDays: number;
+  readonly habitBreakdown?: readonly HabitMonthlyGoal[];
 }
 
 export interface DivineQuote {

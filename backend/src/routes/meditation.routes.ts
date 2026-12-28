@@ -9,6 +9,7 @@ const router = Router();
 router.use(requireAuth);
 
 const sessionIdSchema = z.string().uuid();
+const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use YYYY-MM');
 
 const createSessionSchema = z.object({
   durationSeconds: z.number().int().min(10).max(14400),
@@ -82,6 +83,29 @@ router.post('/sessions', async (req: AuthenticatedRequest, res, next) => {
         completedAt: completedAt.toISOString(),
       },
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/sessions', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const userId = getAuthUserId(req);
+    const defaultMonth = new Date().toISOString().slice(0, 7);
+    const monthKey = monthSchema.parse(
+      typeof req.query.month === 'string' ? req.query.month : defaultMonth,
+    );
+    const [yearStr, monthStr] = monthKey.split('-');
+    const daysInMonth = new Date(Date.UTC(Number(yearStr), Number(monthStr), 0)).getUTCDate();
+    const startIso = `${monthKey}-01T00:00:00.000Z`;
+    const endIso = `${monthKey}-${String(daysInMonth).padStart(2, '0')}T23:59:59.999Z`;
+
+    const result = await dbPool.query(
+      `DELETE FROM meditation_sessions
+       WHERE user_id = $1 AND completed_at >= $2::timestamptz AND completed_at <= $3::timestamptz`,
+      [userId, startIso, endIso],
+    );
+    res.json({ ok: true, deletedCount: result.rowCount ?? 0, monthKey });
   } catch (err) {
     next(err);
   }

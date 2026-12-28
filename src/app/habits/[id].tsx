@@ -30,6 +30,8 @@ interface CalendarDay {
   readonly dayOfMonth: string; // e.g., "28"
   readonly shortMonth: string; // e.g., "Dec"
   readonly isToday: boolean;
+  readonly isPast: boolean;
+  readonly isFuture: boolean;
 }
 
 const DAYS_PER_MONTH = 30;
@@ -59,6 +61,8 @@ function buildDurationCalendar(createdAtIso: string, durationMonths: number): Ca
       dayOfMonth: String(current.getDate()),
       shortMonth: current.toLocaleDateString('en-IN', { month: 'short' }),
       isToday: dateKey === todayKey,
+      isPast: dateKey < todayKey,
+      isFuture: dateKey > todayKey,
     });
   }
   return days;
@@ -130,6 +134,10 @@ export default function HabitDetailsScreen() {
 
   const handleToggleDate = async (dateKey: string) => {
     if (!habit || togglingDate) return;
+    if (dateKey !== todayKey) {
+      setErrorMsg('Only today can be ticked. Yesterday and tomorrow dates are locked.');
+      return;
+    }
     setTogglingDate(dateKey);
     setErrorMsg(null);
     try {
@@ -277,7 +285,7 @@ export default function HabitDetailsScreen() {
             </DivineCard>
           ) : null}
 
-          <SectionHeader title="Habit Calendar (Tap to Tick)" />
+          <SectionHeader title="Habit Calendar (Today Only)" />
 
           {/* Month Pagination Tabs for Multi-Month Habits */}
           {monthPages.length > 1 ? (
@@ -316,20 +324,21 @@ export default function HabitDetailsScreen() {
             </ScrollView>
           ) : null}
 
-          {/* 30-Day Interactive Calendar Grid */}
+          {/* 30-Day Interactive Calendar Grid (Only Today Is Clickable) */}
           <DivineCard style={styles.calendarCard}>
             <View style={styles.calendarGrid}>
               {visibleDays.map((day) => {
                 const checked = completedDates.has(day.dateKey);
                 const busy = togglingDate === day.dateKey;
+                const locked = !day.isToday;
                 return (
                   <Pressable
                     key={day.dateKey}
                     onPress={() => void handleToggleDate(day.dateKey)}
-                    disabled={busy}
+                    disabled={busy || locked}
                     accessibilityRole="checkbox"
-                    accessibilityState={{ checked, disabled: busy }}
-                    accessibilityLabel={`Day ${day.dayNumber}, ${day.shortMonth} ${day.dayOfMonth}`}
+                    accessibilityState={{ checked, disabled: busy || locked }}
+                    accessibilityLabel={`Day ${day.dayNumber}, ${day.shortMonth} ${day.dayOfMonth}${locked ? ', locked' : ', today'}`}
                     style={({ pressed }) => [
                       styles.dayTile,
                       {
@@ -342,7 +351,7 @@ export default function HabitDetailsScreen() {
                             ? BrandColors.peacockLight
                             : palette.border,
                         borderWidth: day.isToday ? 2 : 1,
-                        opacity: pressed ? 0.8 : 1,
+                        opacity: locked && !checked ? 0.52 : pressed && day.isToday ? 0.8 : 1,
                       },
                     ]}
                   >
@@ -367,12 +376,18 @@ export default function HabitDetailsScreen() {
                         size={20}
                         color={BrandColors.goldLight}
                       />
+                    ) : day.isFuture ? (
+                      <Ionicons
+                        name="lock-closed-outline"
+                        size={14}
+                        color={palette.textMuted}
+                      />
                     ) : (
                       <Text
                         style={[
                           styles.dayNumText,
                           {
-                            color: day.isToday ? palette.gold : palette.text,
+                            color: day.isToday ? palette.gold : palette.textMuted,
                           },
                         ]}
                       >
@@ -386,11 +401,15 @@ export default function HabitDetailsScreen() {
             <View style={styles.legendRow}>
               <View style={styles.legendItem}>
                 <View style={[styles.legendDot, { borderColor: BrandColors.gold, borderWidth: 2 }]} />
-                <Text style={[Typography.caption, { color: palette.textMuted }]}>Today</Text>
+                <Text style={[Typography.caption, { color: palette.textMuted }]}>Today (Tap)</Text>
               </View>
               <View style={styles.legendItem}>
                 <View style={[styles.legendDot, { backgroundColor: BrandColors.peacockGreen }]} />
-                <Text style={[Typography.caption, { color: palette.textMuted }]}>Completed</Text>
+                <Text style={[Typography.caption, { color: palette.textMuted }]}>Done</Text>
+              </View>
+              <View style={styles.legendItem}>
+                <Ionicons name="lock-closed-outline" size={12} color={palette.textMuted} />
+                <Text style={[Typography.caption, { color: palette.textMuted }]}>Locked</Text>
               </View>
             </View>
           </DivineCard>

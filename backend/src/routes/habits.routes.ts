@@ -29,7 +29,14 @@ const updateHabitSchema = createHabitSchema.partial().extend({
 
 const toggleSchema = z.object({
   date: dateSchema.optional(),
+  tzOffsetMinutes: z.number().int().min(-840).max(840).optional(),
 });
+
+function getLocalIsoDate(tzOffsetMinutes = 0): string {
+  // JS getTimezoneOffset() returns UTC - local in minutes (e.g., IST +05:30 => -330)
+  const localMs = Date.now() - tzOffsetMinutes * 60_000;
+  return new Date(localMs).toISOString().slice(0, 10);
+}
 
 interface HabitRow {
   id: string;
@@ -263,7 +270,16 @@ router.post('/:id/toggle', async (req: AuthenticatedRequest, res, next) => {
     const userId = getAuthUserId(req);
     const habitId = habitIdSchema.parse(req.params.id);
     const body = toggleSchema.parse(req.body ?? {});
-    const targetDate = body.date ?? getTodayIsoDate();
+    const todayForUser = getLocalIsoDate(body.tzOffsetMinutes ?? 0);
+    const targetDate = body.date ?? todayForUser;
+
+    // Server-side rule: Only today's date may be checked or unchecked
+    if (targetDate !== todayForUser) {
+      res.status(400).json({
+        error: 'Only today can be marked completed. Past and future dates are locked.',
+      });
+      return;
+    }
 
     const habitCheck = await dbPool.query(
       'SELECT id FROM habits WHERE id = $1 AND user_id = $2 LIMIT 1',

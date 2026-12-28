@@ -22,10 +22,19 @@ export interface CreateHabitPayload {
   reminderTime?: string;
 }
 
+function getLocalDateKey(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export const madhavaApi = {
   async listHabits(date?: string): Promise<CloudHabit[]> {
-    const query = date ? `?date=${encodeURIComponent(date)}` : '';
-    const res = await apiRequest<{ habits: CloudHabit[] }>(`/habits${query}`);
+    const queryDate = date ?? getLocalDateKey();
+    const res = await apiRequest<{ habits: CloudHabit[] }>(
+      `/habits?date=${encodeURIComponent(queryDate)}`,
+    );
     return res.habits;
   },
 
@@ -56,7 +65,10 @@ export const madhavaApi = {
   ): Promise<{ habitId: string; date: string; completed: boolean }> {
     return apiRequest(`/habits/${encodeURIComponent(id)}/toggle`, {
       method: 'POST',
-      body: date ? { date } : {},
+      body: {
+        date: date ?? getLocalDateKey(),
+        tzOffsetMinutes: new Date().getTimezoneOffset(),
+      },
     });
   },
 
@@ -85,6 +97,17 @@ export const madhavaApi = {
   async deleteMeditationSession(id: string): Promise<void> {
     await apiRequest<{ ok: boolean }>(
       `/meditation/sessions/${encodeURIComponent(id)}`,
+      {
+        method: 'DELETE',
+      },
+    );
+  },
+
+  async resetMonthlyMeditation(
+    monthKey: string,
+  ): Promise<{ deletedCount: number; monthKey: string }> {
+    return apiRequest(
+      `/meditation/sessions?month=${encodeURIComponent(monthKey)}`,
       {
         method: 'DELETE',
       },

@@ -9,6 +9,14 @@ router.use(requireAuth);
 
 const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use YYYY-MM');
 
+interface HabitProgressRow {
+  id: string;
+  title: string;
+  category: 'spiritual' | 'mindfulness' | 'health' | 'study' | 'service';
+  duration_months: number;
+  completed_this_month: string;
+}
+
 router.get('/monthly', async (req: AuthenticatedRequest, res, next) => {
   try {
     const userId = getAuthUserId(req);
@@ -24,26 +32,49 @@ router.get('/monthly', async (req: AuthenticatedRequest, res, next) => {
     const startDate = `${monthKey}-01`;
     const endDate = `${monthKey}-${String(daysInMonth).padStart(2, '0')}`;
 
-    const habitResult = await dbPool.query<{ count: string }>(
-      'SELECT COUNT(*) AS count FROM habits WHERE user_id = $1 AND is_archived = FALSE',
-      [userId],
-    );
-    const activeHabits = Number(habitResult.rows[0]?.count ?? 0);
-
-    const completionResult = await dbPool.query<{ total: string }>(
-      `SELECT COUNT(*) AS total
-       FROM habit_completions
-       WHERE user_id = $1 AND completed_date BETWEEN $2::date AND $3::date`,
+    const habitBreakdownResult = await dbPool.query<HabitProgressRow>(
+      `SELECT
+        h.id,
+        h.title,
+        h.category,
+        h.duration_months,
+        COUNT(hc.id) AS completed_this_month
+       FROM habits h
+       LEFT JOIN habit_completions hc
+         ON hc.habit_id = h.id
+         AND hc.user_id = $1
+         AND hc.completed_date BETWEEN $2::date AND $3::date
+       WHERE h.user_id = $1 AND h.is_archived = FALSE
+       GROUP BY h.id, h.title, h.category, h.duration_months, h.created_at
+       ORDER BY h.created_at DESC`,
       [userId, startDate, endDate],
     );
-    const totalHabitsCompleted = Number(completionResult.rows[0]?.total ?? 0);
 
-    const now = new Date();
-    const elapsedDays =
-      monthKey === now.toISOString().slice(0, 7)
-        ? now.getUTCDate()
-        : daysInMonth;
-    const totalHabitsPlanned = activeHabits * elapsedDays;
+    const habitBreakdown = habitBreakdownResult.rows.map((row) => {
+      const completedThisMonth = Number(row.completed_this_month ?? 0);
+      const goalThisMonth = daysInMonth;
+      const completionRate =
+        goalThisMonth > 0
+          ? Math.min(100, Math.round((completedThisMonth / goalThisMonth) * 100))
+          : 0;
+      return {
+        id: row.id,
+        title: row.title,
+        category: row.category,
+        durationMonths: Number(row.duration_months),
+        completedThisMonth,
+        goalThisMonth,
+        completionRate,
+      };
+    });
+
+    const activeHabits = habitBreakdown.length;
+    const totalHabitsCompleted = habitBreakdown.reduce(
+      (sum, item) => sum + item.completedThisMonth,
+      0,
+    );
+
+    const totalHabitsPlanned = activeHabits * daysInMonth;
     const completionRate =
       totalHabitsPlanned > 0
         ? Math.min(100, Math.round((totalHabitsCompleted / totalHabitsPlanned) * 100))
@@ -88,6 +119,7 @@ router.get('/monthly', async (req: AuthenticatedRequest, res, next) => {
         completionRate,
         totalMeditationMinutes,
         streakDays,
+        habitBreakdown,
       },
     });
   } catch (err) {

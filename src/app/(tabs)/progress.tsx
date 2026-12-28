@@ -1,13 +1,22 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { RefreshControl, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
 import { DivineCard } from '@/components/DivineCard';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { SectionHeader } from '@/components/SectionHeader';
 import { StateView } from '@/components/StateView';
 import { BrandColors, Radii, Spacing, Typography } from '@/constants/theme';
+import { HABIT_CATEGORY_META } from '@/features/habits/previewData';
 import { getStage1EmptyProgress } from '@/features/progress/previewData';
 import { useMadhavaTheme } from '@/hooks/useMadhavaTheme';
 import { ApiError } from '@/services/api/apiClient';
@@ -24,19 +33,22 @@ export default function MonthlyProgressScreen() {
   );
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [resettingMeditation, setResettingMeditation] = useState(false);
+  const [loadErrorMsg, setLoadErrorMsg] = useState<string | null>(null);
+  const [actionErrorMsg, setActionErrorMsg] = useState<string | null>(null);
 
   const loadProgress = useCallback(
     async (isRefresh = false) => {
       if (status !== 'authenticated') return;
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
-      setErrorMsg(null);
+      setLoadErrorMsg(null);
+      setActionErrorMsg(null);
       try {
         const data = await madhavaApi.getMonthlyProgress();
         setSummary(data);
       } catch (error) {
-        setErrorMsg(
+        setLoadErrorMsg(
           error instanceof ApiError
             ? error.message
             : 'Unable to load monthly statistics.',
@@ -54,6 +66,44 @@ export default function MonthlyProgressScreen() {
       void loadProgress(false);
     }, [loadProgress]),
   );
+
+  const handleResetMeditationTotal = () => {
+    Alert.alert(
+      'Reset Meditation Time',
+      `Delete all saved meditation sessions for ${getCurrentMonthLabel()} and reset your total to 0 minutes?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Reset',
+          style: 'destructive',
+          onPress: () => {
+            setResettingMeditation(true);
+            setActionErrorMsg(null);
+            void madhavaApi
+              .resetMonthlyMeditation(summary.monthKey)
+              .then(() => {
+                setSummary((prev) => ({
+                  ...prev,
+                  totalMeditationMinutes: 0,
+                }));
+              })
+              .catch((error) => {
+                setActionErrorMsg(
+                  error instanceof ApiError
+                    ? error.message
+                    : 'Could not reset meditation total.',
+                );
+              })
+              .finally(() => {
+                setResettingMeditation(false);
+              });
+          },
+        },
+      ],
+    );
+  };
+
+  const habitBreakdown = summary.habitBreakdown ?? [];
 
   return (
     <ScreenContainer
@@ -91,16 +141,29 @@ export default function MonthlyProgressScreen() {
           title="Calculating progress"
           message="Aggregating your monthly records from PostgreSQL..."
         />
-      ) : errorMsg ? (
+      ) : loadErrorMsg ? (
         <StateView
           mode="error"
           title="Could not load progress"
-          message={errorMsg}
+          message={loadErrorMsg}
           actionLabel="Retry"
           onActionPress={() => void loadProgress(false)}
         />
       ) : (
         <>
+          {actionErrorMsg ? (
+            <DivineCard style={styles.errorBanner}>
+              <Ionicons
+                name="alert-circle-outline"
+                size={18}
+                color={palette.statusError}
+              />
+              <Text style={[Typography.caption, { color: palette.statusError, flex: 1 }]}>
+                {actionErrorMsg}
+              </Text>
+            </DivineCard>
+          ) : null}
+
           <View style={styles.grid}>
             <DivineCard style={styles.metricCard}>
               <Ionicons name="pie-chart-outline" size={20} color={palette.gold} />
@@ -108,7 +171,7 @@ export default function MonthlyProgressScreen() {
                 {summary.completionRate}%
               </Text>
               <Text style={[Typography.caption, { color: palette.textSecondary }]}>
-                Completion Rate
+                Overall Goal
               </Text>
             </DivineCard>
 
@@ -126,7 +189,7 @@ export default function MonthlyProgressScreen() {
           <DivineCard accent="gold" style={styles.barCard}>
             <View style={styles.barHeader}>
               <Text style={[Typography.h3, { color: palette.text }]}>
-                Monthly Habit Goal
+                All Habits Monthly Goal
               </Text>
               <Text style={[Typography.caption, { color: palette.gold, fontWeight: '700' }]}>
                 {summary.totalHabitsCompleted} / {summary.totalHabitsPlanned}
@@ -145,17 +208,127 @@ export default function MonthlyProgressScreen() {
             </View>
           </DivineCard>
 
-          <SectionHeader title="Meditation" />
+          <SectionHeader title="Each Habit’s Monthly Goal" />
+          {habitBreakdown.length === 0 ? (
+            <StateView
+              mode="empty"
+              icon="checkmark-circle-outline"
+              title="No active habits"
+              message="Create a habit to see its individual monthly goal progress here."
+              actionLabel="Create Habit"
+              onActionPress={() => router.push('/habits/create')}
+            />
+          ) : (
+            <View style={styles.habitList}>
+              {habitBreakdown.map((item) => {
+                const meta = HABIT_CATEGORY_META[item.category];
+                return (
+                  <DivineCard
+                    key={item.id}
+                    onPress={() => router.push(`/habits/${item.id}`)}
+                    accessibilityLabel={`Open calendar for ${item.title}`}
+                    style={styles.habitGoalCard}
+                  >
+                    <View style={styles.habitGoalTop}>
+                      <View style={[styles.habitIcon, { backgroundColor: palette.peacockSoft }]}>
+                        <Ionicons
+                          name={meta.icon as keyof typeof Ionicons.glyphMap}
+                          size={18}
+                          color={
+                            palette.isDark
+                              ? BrandColors.peacockLight
+                              : BrandColors.peacockGreen
+                          }
+                        />
+                      </View>
+                      <View style={styles.habitGoalTitleWrap}>
+                        <Text
+                          numberOfLines={1}
+                          style={[Typography.h3, { color: palette.text }]}
+                        >
+                          {item.title}
+                        </Text>
+                        <Text style={[Typography.caption, { color: palette.textSecondary }]}>
+                          {item.completedThisMonth} / {item.goalThisMonth} days •{' '}
+                          {item.completionRate}%
+                        </Text>
+                      </View>
+                      <Ionicons
+                        name="chevron-forward"
+                        size={18}
+                        color={palette.textMuted}
+                      />
+                    </View>
+
+                    <View style={[styles.track, { backgroundColor: palette.surfaceAlt }]}>
+                      <View
+                        style={[
+                          styles.fill,
+                          {
+                            width: `${item.completionRate}%`,
+                            backgroundColor:
+                              item.completionRate >= 100
+                                ? BrandColors.gold
+                                : BrandColors.peacockGreen,
+                          },
+                        ]}
+                      />
+                    </View>
+                  </DivineCard>
+                );
+              })}
+            </View>
+          )}
+
+          <SectionHeader
+            title="Meditation Total Time"
+            actionLabel="History"
+            onActionPress={() => router.push('/meditation/history')}
+          />
           <DivineCard style={styles.medCard}>
-            <Ionicons name="leaf-outline" size={22} color={palette.peacockGreen} />
+            <View style={[styles.habitIcon, { backgroundColor: palette.peacockSoft }]}>
+              <Ionicons name="leaf-outline" size={20} color={palette.peacockGreen} />
+            </View>
             <View style={styles.medText}>
               <Text style={[Typography.h3, { color: palette.text }]}>
-                {summary.totalMeditationMinutes} minutes meditated
+                {summary.totalMeditationMinutes} minutes
               </Text>
               <Text style={[Typography.caption, { color: palette.textSecondary }]}>
-                Calculated directly from your PostgreSQL cloud meditation sessions.
+                Total this month ({getCurrentMonthLabel()})
               </Text>
             </View>
+            <Pressable
+              onPress={handleResetMeditationTotal}
+              disabled={resettingMeditation || summary.totalMeditationMinutes === 0}
+              accessibilityRole="button"
+              accessibilityLabel="Reset monthly meditation time"
+              style={[
+                styles.resetBtn,
+                {
+                  backgroundColor: 'rgba(224, 122, 122, 0.14)',
+                  borderColor: 'rgba(224, 122, 122, 0.35)',
+                  opacity:
+                    resettingMeditation || summary.totalMeditationMinutes === 0
+                      ? 0.4
+                      : 1,
+                },
+              ]}
+            >
+              {resettingMeditation ? (
+                <ActivityIndicator size="small" color={palette.statusError} />
+              ) : (
+                <>
+                  <Ionicons
+                    name="refresh-outline"
+                    size={15}
+                    color={palette.statusError}
+                  />
+                  <Text style={[styles.resetBtnText, { color: palette.statusError }]}>
+                    Reset
+                  </Text>
+                </>
+              )}
+            </Pressable>
           </DivineCard>
         </>
       )}
@@ -193,6 +366,28 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRadius: Radii.pill,
   },
+  habitList: {
+    gap: Spacing.sm,
+  },
+  habitGoalCard: {
+    gap: Spacing.sm,
+  },
+  habitGoalTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  habitIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: Radii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  habitGoalTitleWrap: {
+    flex: 1,
+    gap: 2,
+  },
   medCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -201,5 +396,24 @@ const styles = StyleSheet.create({
   medText: {
     flex: 1,
     gap: 2,
+  },
+  resetBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 12,
+    height: 36,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  resetBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingVertical: 12,
   },
 });
